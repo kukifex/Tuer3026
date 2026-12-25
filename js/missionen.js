@@ -30,6 +30,9 @@ export const MISSIONEN = [
     m('kaugummihaus', 'kaugummi', 'schnecke', 'frosch', 'Haus Klebefuß', 'An meiner letzten Tür klebt noch der Briefträger.', O(['bluete', 'ei', 'rund'], 'Blüte, Ei oder Kreis'), M(['punkte', 'herzen', 'karo'], 'Punkte, Herzen oder Karo'), { symbol: 'blume' }),
     m('wuchspilz', 'pflanzen', 'pilz', 'baer', 'Waldhütte', 'Ich möchte im Winter schlafen. Bitte etwas, das die Pflanzen nicht aufbekommen.', ['griff', 'Ast als Griff oder Moos außen', d => d.griff === 'ast' || d.schutz.haut === 'moos', 'ast'], X('kranz', 'einen Kranz'))
 ];
+// order of the day: the same for everybody on one date (seed = date), wishes borrowed from the orders above
+export const heute = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+export function tagesauftrag(tag, welten, bauten, wer) { let s = 7; for (const c of tag) s = (s * 31 + c.charCodeAt(0)) % 2147483647; const z = n => (s = (s * 16807) % 2147483647) % n, a = MISSIONEN[z(24)], pool = MISSIONEN.flatMap(m1 => m1.wuensche).filter(q => q[0] !== 'griff' && q[0] !== a.wuensche[0][0]), b = bauten[z(bauten.length)]; const frei = pool.filter(q => ['licht', 'extras', 'muster', 'schild', 'farbe'].includes(q[0])); return m('tag', welten[z(welten.length)], b[0], wer[z(wer.length)], 'Auftrag des Tages', 'Heute brauche ich eine ganz besondere Tür. Schaffst du das?', a.wuensche[0], frei[z(frei.length)], { symbol: b[3], tag }); }
 // cards for the crazy doors: world-axis -> title
 export const KARTEN = {
     'mond-dicht': 'Der Luftballon', 'mond-hart': 'Der Mondkäse', 'mond-kalt': 'Das Mond-Eis am Stiel', 'mars-dicht': 'Das Sand-Wohnzimmer', 'mars-kalt': 'Das rote Gefrierfach', 'mars-wind': 'Die Mars-Flagge',

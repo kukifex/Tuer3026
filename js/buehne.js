@@ -37,6 +37,7 @@ function maleTeile(dt) {
         if (p.art === 'papier') bei(p.a, p.b, [1, Math.cos(p.dreh * 1.7)], () => f(ecke(-p.r, -p.r * .6, p.r * 2, p.r * 1.2, 3), p.c), p.dreh); else if (p.art === 'wolke') { x.globalAlpha = 1 - q; f(kreis(p.a, p.b, p.r * (.5 + q)), p.c); x.globalAlpha = 1; } else if (p.art === 'funke') { x.globalAlpha = 1 - q; li(P(k => { k.moveTo(p.a, p.b); k.lineTo(p.a - p.u * .035, p.b - p.v * .035); }), p.c, p.r * .6); x.globalAlpha = 1; } else if (p.art === 'stern') { x.globalAlpha = 1 - q * q; bei(p.a, p.b, 1, () => f(stern(0, 0, p.r * 1.6, .5), p.c), p.dreh); x.globalAlpha = 1; } else if (p.art === 'herz') { x.globalAlpha = 1 - q * q; f(herz(p.a, p.b, p.r), p.c); x.globalAlpha = 1; } else if (p.art === 'scherbe') bei(p.a, p.b, 1, () => f(poly([-p.r, -p.r * .5], [p.r * .7, -p.r], [p.r, p.r * .6], [-p.r * .4, p.r]), p.c), p.dreh); else { x.globalAlpha = 1 - q * q; f(kreis(p.a, p.b, p.r * (1 - q * .5)), p.c); x.globalAlpha = 1; } }
     teile.length = n;
 }
+export const teileAn = () => teile.length;
 export const teileZahl = () => teile.length;
 // transition: coloured discs close and open again; fn changes the scene while everything is covered
 export function wisch(fn, c = ['#7a5cf0', '#ff7a9a', '#ffd23f']) { if (T3.test && T3.frage.get('ruhe') === '1') { fn(); return; } if (wischt) { const alt = wischt; if (!alt.da) { alt.da = 1; alt.fn(); } } wischt = { q: 0, fn, c, da: 0 }; }
@@ -54,7 +55,8 @@ export function bild(dt, stumm) {
     { const d = B.kam.z * B.dpr; x.setTransform(d, 0, 0, d, (B.breit / 2 - (B.kam.x + sx) * B.kam.z) * B.dpr, (B.hoch / 2 - (B.kam.y + sy) * B.kam.z) * B.dpr); sicht(B.kam); } maleTeile(ds); if (s.vorn) s.vorn(B.st, ds); x.setTransform(B.dpr, 0, 0, B.dpr, 0, 0); if (blitzt > .02) { x.fillStyle = al(blitzF, Math.min(.75, blitzt)); x.fillRect(0, 0, B.breit, B.hoch); blitzt *= Math.exp(-dt * 5); } if (wischt) maleWisch(Math.min(dt, .05));
 }
 function lauf(jetzt) {
-    requestAnimationFrame(lauf); if (B.pause || document.hidden) { letzte = jetzt; return; } const roh = jetzt - letzte; if (roh < 11) return; letzte = jetzt; const t0 = performance.now(); try { bild(Math.min(.05, roh / 1000)); } catch (e) { T3.fehler(e); } B.ms = mix(B.ms || 8, performance.now() - t0, .05); B.bilder++;
-    seitWechsel += roh; if (roh < 200 && seitWechsel > 1500) { summe += roh; zahl++; } if (zahl >= 90) { const m = B.schnitt = summe / zahl; summe = zahl = 0; if (T3.einst.guete === 'auto' && !T3.test && m > 22.5 && B.stufe < 3) { B.stufe++; groesse(); } }
+    requestAnimationFrame(lauf); if (B.pause || document.hidden) { letzte = jetzt; return; } const roh = jetzt - letzte; if (roh < (window.FRISCH && FRISCH.zustand === 'laedt' ? 160 : 11)) return;      // a new version is being stored: leave the browser time for it (frisch.js)
+    letzte = jetzt; const t0 = performance.now(); try { bild(Math.min(.05, roh / 1000)); } catch (e) { T3.fehler(e); } B.ms = mix(B.ms || 8, performance.now() - t0, .05); B.bilder++;
+    seitWechsel += roh; if (roh < 150 && seitWechsel > 1500) { summe += roh; zahl++; } if (zahl >= 90) { const m = B.schnitt = summe / zahl; summe = zahl = 0; if (T3.einst.guete === 'auto' && !T3.test && m > 22.5 && B.stufe < 3) { B.stufe++; groesse(); } }
 }
 export function start(cv) { B.cv = cv; if (T3.einst.guete !== 'auto') B.stufe = +T3.einst.guete; addEventListener('resize', groesse); requestAnimationFrame(t => { letzte = t; lauf(t); }); }
