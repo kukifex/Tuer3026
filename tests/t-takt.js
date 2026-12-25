@@ -1,0 +1,5 @@
+// script time per picture for the heavy scenes, at the three quality steps (processor only; the real speed needs the device)
+import { T3, A, B, ok, w, laufe, ende } from './hilfe.js'; import { groesse } from '../js/buehne.js'; const werte = {};
+const miss = n => { const r = []; for (const s of [0, 1, 2]) { B.stufe = s; groesse(); T3.bild(.03); const l = []; for (let i = 0; i < 40; i++) { const t = performance.now(); T3.bild(.033); l.push(performance.now() - t); } l.sort((a, b) => a - b); r.push(+l[20].toFixed(1)); } B.stufe = 0; groesse(); werte[n] = r; };
+try { T3.titel(); laufe(5); miss('titel'); T3.auftrag(T3.MISSIONEN[18]); laufe(1); miss('auftrag'); A.d = T3.SZ.look(4); A.d.extras = ['vordach', 'blumen', 'wimpel']; T3.gestalten(); laufe(1); miss('werk'); T3.fertig(true); laufe(4); miss('fertig'); T3.testen(); laufe(5); miss('test'); const o = T3.OBJEKTE[3]; T3.plan(o); for (const q of o.oeffnungen) A.n[q.id] = T3.SZ.wuerfel(T3.neu({ art: q.art, form: 'rund', fenster: 'klar' })); T3.plan(o); miss('schloss'); for (const k in werte) ok(werte[k][0] < 40, `${k}: ${werte[k].join(' / ')} ms`); } catch (e) { T3.fehler(e); }
+await ende(werte);

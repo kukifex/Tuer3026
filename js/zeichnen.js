@@ -1,0 +1,39 @@
+/* Tuer 3026 - zeichnen.js: flat drawing kit on Canvas 2D: gradients, crescents of light and shade, halos, layered land.
+   Everything draws into the current context x (setz() / leinwand() change it). World units: 1920 x 1080 around the middle (960, 540); S = the visible part. */
+export let x = null; export const setz = c => { const alt = x; x = c; return alt; }, S = { x0: 0, y0: 0, x1: 1920, y1: 1080 };
+export const TAU = Math.PI * 2, mix = (a, b, t) => a + (b - a) * t, klemm = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, weich = t => { t = klemm(t); return t * t * (3 - 2 * t); };
+export const feder = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * Math.cos(t * 9.4), zw = (t, a, b) => klemm((t - a) / (b - a));      // zw: part of the way from a to b
+let samen = 5; export const rnd = () => (samen = (samen * 16807) % 2147483647) / 2147483647, rr = (a, b) => a + (b - a) * rnd(), saat = s => { samen = s; };
+const hx = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), merk = new Map(), gem = (k, fn) => { let v = merk.get(k); if (v === undefined) { v = fn(); if (merk.size > 6000) { merk.clear(); } merk.set(k, v); } return v; };
+export const al = (c, a) => gem(c + a.toFixed(3), () => `rgba(${hx(c).join()},${a.toFixed(3)})`), mi = (a, b, t) => gem(a + b + t.toFixed(3), () => '#' + hx(a).map((v, i) => Math.round(mix(v, hx(b)[i], t)).toString(16).padStart(2, '0')).join('')), he = (c, t) => mi(c, '#ffffff', t), du = (c, t) => mi(c, '#1a0b3b', t);
+export const hell = c => { const [r, g, b] = hx(c); return (r * .3 + g * .59 + b * .11) / 255; };
+const stufen = (g, st) => { st.forEach((s, i) => Array.isArray(s) ? g.addColorStop(s[0], s[1]) : g.addColorStop(i / (st.length - 1), s)); return g; };
+export const lin = (x0, y0, x1, y1, ...st) => stufen(x.createLinearGradient(x0, y0, x1, y1), st), rad = (cx, cy, r0, r1, ...st) => stufen(x.createRadialGradient(cx, cy, r0, cx, cy, r1), st);
+export const P = f => { const p = new Path2D(); f(p); return p; }, kreis = (cx, cy, r, ry = r, w = 0) => P(p => p.ellipse(cx, cy, Math.max(0, r), Math.max(0, ry), w, 0, TAU)), ecke = (a, b, w, h, r = 12) => P(p => p.roundRect(a, b, w, h, r)), poly = (...q) => P(p => { q.forEach(([a, b], i) => i ? p.lineTo(a, b) : p.moveTo(a, b)); p.closePath(); }), zug = (...q) => P(p => q.forEach(([a, b], i) => i ? p.lineTo(a, b) : p.moveTo(a, b)));
+export const stern = (a, b, r, i = .5, n = 5, w0 = 0) => P(p => { for (let k = 0; k < n * 2; k++) { const w = k / n * Math.PI - Math.PI / 2 + w0, q = k % 2 ? r * i : r; p.lineTo(a + Math.cos(w) * q, b + Math.sin(w) * q); } p.closePath(); });
+export const mond = (a, b, r, w = 0) => P(p => { p.arc(a, b, r, w + .9, w + TAU - .9); const q = r * .78; p.arc(a + Math.cos(w) * r * .50, b + Math.sin(w) * r * .50, q, w + TAU - 1.52, w + 1.52, true); p.closePath(); });
+export const herz = (a, b, r) => P(p => { p.moveTo(a, b + r * .9); p.bezierCurveTo(a - r * 1.9, b - r * .3, a - r * .8, b - r * 1.6, a, b - r * .55); p.bezierCurveTo(a + r * .8, b - r * 1.6, a + r * 1.9, b - r * .3, a, b + r * .9); p.closePath(); });
+export const f = (p, c) => { x.fillStyle = c; x.fill(p); }, li = (p, c, w = 4) => { x.strokeStyle = c; x.lineWidth = w; x.stroke(p); };
+export const bei = (a, b, s, fn, w = 0) => { x.save(); x.translate(a, b); if (w) { x.rotate(w); } Array.isArray(s) ? x.scale(...s) : x.scale(s, s); fn(); x.restore(); }, in_ = (p, fn) => { x.save(); x.clip(p); fn(); x.restore(); }, blass = (a, fn) => { if (a <= .004) { return; } const v = x.globalAlpha; x.globalAlpha = v * Math.min(1, a); fn(); x.globalAlpha = v; };
+// crescent inside a shape: the part that a shifted copy does not cover
+export const sichel = (p, dx, dy, c) => in_(p, () => { const q = new Path2D(); q.rect(-4000, -4000, 8000, 8000); q.addPath(p, new DOMMatrix([1, 0, 0, 1, dx, dy])); x.fillStyle = c; x.fill(q, 'evenodd'); });
+// spar: 0 = everything; from 2 on moving things leave out the light crescent (slow devices). Pictures drawn once are always complete
+let spar = 0; export const setzeSpar = v => { const a = spar; spar = v; return a; };
+export const koerper = (p, c, d = 10, k = .22, l = .28) => { f(p, c); sichel(p, -d, -d * .5, al('#1a0b3b', k)); if (spar < 2) sichel(p, d * .45, d * .4, al('#ffffff', l)); };
+export const halo = (cx, cy, r, c, n = 4, a = .09, w = 1.28) => { for (let i = n; i > 0; i--) f(kreis(cx, cy, r * Math.pow(w, i)), al(c, a)); };
+export const glut = (cx, cy, r, c, a = .6) => { x.save(); x.globalCompositeOperation = 'lighter'; f(kreis(cx, cy, r), rad(cx, cy, 0, r, [0, al(c, a)], [.3, al(c, a * .38)], [1, al(c, 0)])); x.restore(); };
+export const stern4 = (a, b, r, c) => f(P(p => { p.moveTo(a, b - r); p.quadraticCurveTo(a, b, a + r, b); p.quadraticCurveTo(a, b, a, b + r); p.quadraticCurveTo(a, b, a - r, b); p.quadraticCurveTo(a, b, a, b - r); }), c);
+export const voll = c => { x.fillStyle = c; x.fillRect(S.x0 - 60, S.y0 - 60, S.x1 - S.x0 + 120, S.y1 - S.y0 + 120); };
+export const sterne = (n, y1 = 1080, c = '#ffffff') => { const w = S.x1 - S.x0, h = Math.max(10, y1 - S.y0); n = Math.min(900, Math.round(n * w * h / (1920 * y1 || 1))); for (let i = 0; i < n; i++) { const a = rr(S.x0, S.x1), b = S.y0 + rnd() * h, r = rnd() ** 3 * 2.4 + .5; f(kreis(a, b, r), al(c, rr(.35, 1))); if (r > 2.1) stern4(a, b, r * 5, al(c, .8)); } };
+export const wolke = (cx, cy, w, h, c, n = 3) => { for (let i = 0; i < n; i++) { const b = w * (1 - i * .24) * rr(.8, 1), o = cx + rr(-.2, .2) * w; f(ecke(o - b / 2, cy - i * h * .62, b, h, h / 2), c); } };
+export const welle = (y, am, { k = .004, ph = 0, stufig = false } = {}) => a => { let v = Math.sin(a * k + ph) * .5 + Math.sin(a * k * 2.3 + ph * 1.7) * .3 + Math.sin(a * k * 5.1 + ph * 3.1) * .12; if (stufig) { const u = v * 3.2, fl = Math.floor(u); v = (fl + Math.min(1, (u - fl) * 5)) / 3.2; } return y - v * am; };
+export const land = (y, am, c, o) => { const w = welle(y, am, o), p = P(q => { q.moveTo(S.x0 - 60, S.y1 + 80); for (let a = S.x0 - 60; a <= S.x1 + 66; a += 6) q.lineTo(a, w(a)); q.lineTo(S.x1 + 60, S.y1 + 80); }); f(p, c); return p; };
+export const planet = (cx, cy, r, c, { baender = [], flecken = [], licht = -1, dreh = 0, atm = he(c, .4), a = .08 } = {}) => {
+    halo(cx, cy, r, atm, 3, a, 1.12); const p = kreis(cx, cy, r); f(p, lin(cx - r, cy - r, cx + r, cy + r, he(c, .12), du(c, .12)));
+    in_(p, () => { x.translate(cx, cy); x.rotate(dreh); for (const [y, h, q, we = 0] of baender) { f(P(t => { t.moveTo(-r, y * r); for (let i = 0; i <= 40; i++) t.lineTo(-r + i * r / 20, (y + Math.sin(i * .5 + y * 9) * we) * r); for (let i = 40; i >= 0; i--) t.lineTo(-r + i * r / 20, (y + h + Math.sin(i * .42 + y * 5) * we) * r); }), q); } for (const [a1, b1, r1, q, ry = r1] of flecken) f(kreis(a1 * r, b1 * r, r1 * r, ry * r), q); });
+    sichel(p, licht * r * .34, -r * .20, al('#12063a', .30)); sichel(p, licht * r * .16, -r * .10, al('#12063a', .26)); sichel(p, -licht * r * .045, r * .04, al('#ffffff', .34));
+};
+export const SCHRIFT = '"Nunito Variable", "Segoe UI", system-ui, sans-serif', text = (t, a, b, g = 30, c = '#ffffff', { fett = 800, an = 'left', sp = 0, schrift = SCHRIFT } = {}) => { x.font = `${fett} ${g}px ${schrift}`; x.textAlign = an; if ('letterSpacing' in x) x.letterSpacing = sp + 'px'; x.fillStyle = c; x.fillText(t, a, b); if ('letterSpacing' in x) x.letterSpacing = '0px'; };
+// draws fn into its own canvas: world box (a, b, w, h) at k pixels per unit. Paint it back with stemple()
+export const leinwand = (a, b, w, h, k, fn, c = document.createElement('canvas')) => { c.width = Math.max(1, Math.ceil(w * k)); c.height = Math.max(1, Math.ceil(h * k)); const alt = setz(c.getContext('2d')), sp = setzeSpar(0); x.lineCap = x.lineJoin = 'round'; x.setTransform(k, 0, 0, k, -a * k, -b * k); try { fn(); } finally { setz(alt); setzeSpar(sp); } c.kasten = [a, b, w, h]; return c; };
+export const stemple = c => x.drawImage(c, ...c.kasten);

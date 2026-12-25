@@ -1,0 +1,17 @@
+// film strips without the browser's clock: film.html?s=titel,mars-kalt,...&von=&bis=&n=&b=&h=  -> pictures /_bild/film-<s>.png
+import * as Z from '../js/zeichnen.js'; import { B, setzeSzene, bild, groesse } from '../js/buehne.js'; import * as SZ from '../js/szenen.js'; import { MISSIONEN } from '../js/missionen.js'; import { WELTEN } from '../js/welten.js'; import { neu } from '../js/tuer.js'; import * as OB from '../js/objekte.js';
+const q = new URLSearchParams(location.search), n = +(q.get('n') || 9), von = +(q.get('von') || 0), bis = +(q.get('bis') || 8), w = +(q.get('b') || 520), h = +(q.get('h') || 363), sp = +(q.get('sp') || 3), zeiten = {};
+const GUT = { mond: ['saugnapf', 'wabe', 'panzer', 'krake', 'gold'], mars: ['saugnapf', 'aerogel', 'glas', 'reiss', 'moos'] };
+try {
+    await document.fonts.load('800 30px "Nunito Variable"'); Object.defineProperty(window, 'innerWidth', { get: () => w }); Object.defineProperty(window, 'innerHeight', { get: () => h });
+    for (const s of q.get('s').split(',')) {
+        B.cv = document.createElement('canvas'); let ergebnis = ''; const [a, b] = s.split('-'); let sz; const d = SZ.look(+(q.get('look') || s.length));
+        if (a === 'titel') sz = SZ.titelSzene(); else if (a === 'auftrag') sz = SZ.auftragSzene(MISSIONEN.find(m => m.id === b)); else if (a === 'fertig') { const m = MISSIONEN.find(k => k.id === b); sz = SZ.fertigSzene(Object.assign({}, m, { d })); } else if (a === 'werk') sz = SZ.werkSzene({ d, t0: 0, welt: b || 'mond', lage: q.get('lage') });
+        else if (a === 'plan' || a === 'sturm') { const o = OB.objekt(b), z = {}; o.oeffnungen.forEach((k, i) => { if (a === 'plan' && i % 3 === 2) return; const e = Object.assign(SZ.look(+(q.get('look') || 0)), { art: k.art, form: k.art === 'tuer' ? ['bogen', 'rund', 'doppel'][i % 3] : ['rund', 'bogen', 'eckig', 'bluete'][i % 4], extras: k.art === 'tuer' ? [] : [['laden'], ['kasten'], []][i % 3], fenster: k.art === 'tuer' ? 'rund' : 'kreuz' }); e.plus = i === 1 && q.get('gut') !== '1' ? [] : k.g.map(g => OB.STURM[g].hilft[0]); z[k.id] = e; }); sz = a === 'plan' ? OB.planSzene(o, { n: z }, () => { }) : OB.sturmSzene(o, z, { ansage: () => { }, fertig: k => { ergebnis = JSON.stringify(k); } }); }
+        else { const m = MISSIONEN.find(k => k.welt === a), W = WELTEN[a]; const soll = b && b !== 'gut' ? { [b]: 30 } : W.soll; if (b === 'gut') { const g = GUT[a]; d.schutz = { zarge: g[0], kern: g[1], lage: g[2], schloss: g[3], haut: g[4] }; } sz = SZ.pruefSzene(Object.assign({}, m, { d, soll, fertig: (ok, ax, p) => { ergebnis = ok + '/' + ax + '/' + p; } })); }
+        setzeSzene(sz); groesse(); const aus = document.createElement('canvas'); aus.width = w * sp; aus.height = Math.ceil(n / sp) * h; const g = aus.getContext('2d'); let t = 0, i = 0, ms = 0, k = 0; const dt = 1 / 20;
+        while (i < n) { const t0 = performance.now(), st = t < von - .2; bild(dt, st); if (!st) { ms += performance.now() - t0; k++; } t += dt; if (t >= von + (bis - von) * i / Math.max(1, n - 1)) { g.drawImage(B.cv, (i % sp) * w, Math.floor(i / sp) * h, w, h); i++; } }
+        zeiten[s] = (ms / k).toFixed(1) + ' ms ' + ergebnis; const bl = await new Promise(r => aus.toBlob(r, 'image/png')); await fetch('/_bild/film-' + s + '.png', { method: 'POST', body: bl });
+    }
+} catch (e) { T3.fehler(e); }
+await fetch('/_bericht', { method: 'POST', body: JSON.stringify({ fertig: true, zeiten, fehler: T3.fehlerliste }) });

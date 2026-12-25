@@ -1,0 +1,4 @@
+// every sentence has a clip and the clips can be decoded; nothing is spoken in the source that is missing in saetze.js
+import { T3, ok, ende } from './hilfe.js'; import { alleSaetze } from '../js/saetze.js';
+try { const l = alleSaetze(); for (const s of l) ok(T3.stimme.hat(s), 'Clip: ' + s); const q = await (await fetch('js/haupt.js')).text(), fest = [...q.matchAll(/sag\(('[^']+')/g)].map(m => m[1].slice(1, -1)); for (const s of fest) ok(l.includes(s), 'in der Liste: ' + s); let b = 0; const ac = new OfflineAudioContext(1, 44100, 44100); for (const [i, d] of T3.clips.b.entries()) { const a = await (await fetch('stimme/' + d)).arrayBuffer(); let ab = 0; for (const n of T3.clips.n[i]) { const t = await ac.decodeAudioData(a.slice(ab, ab + n)); ab += n; if (t.duration > .25 && t.duration < 12) b++; } ok(ab === a.byteLength, d + ' vollständig'); } ok(b >= l.length, b + ' Clips lesbar'); } catch (e) { T3.fehler(e); }
+await ende();

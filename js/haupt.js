@@ -1,0 +1,276 @@
+/* Tuer 3026 - haupt.js: conductor and all screens. Flow: title -> (free | orders | whole building) -> design -> test -> delivered -> next door. */
+import { B, start, groesse, setzeSzene, setzeRand, wisch, wischtGerade, ort, streu, puff, bild, blitz, konfetti } from './buehne.js';
+import * as SZ from './szenen.js';
+import { WELTEN, LISTE } from './welten.js';
+import { WAHL, PALETTE, neu, LAGENNAME } from './tuer.js';
+import { SCHICHT } from './schichten.js';
+import { ACHSEN, urteil, tipp } from './schutz.js';
+import { GEFAHR } from './gefahren.js';
+import { MISSIONEN, KARTEN, PANNENSATZ, LOB, DANK } from './missionen.js';
+import { BAUTEN_LISTE } from './bauten.js';
+import { OBJEKTE, STURM, bilanz, geschuetzt, planSzene, sturmSzene } from './objekte.js';
+import { optionsbild, gesicht, planetbild, baubild, objektbild, gefahrsymbol, kartenbild, ikone, bereich } from './symbole.js';
+import { TON } from './ton.js';
+import { nutze } from './nutzung-app.js';
+const T3 = window.T3, U = document.getElementById('ui'), sag = (t, o) => T3.stimme.sag(t, o); T3.TON = TON;
+export const A = { schirm: '', d: null, H: null, modus: 'frei', m: null, welt: 'mond', bau: 'kuppel', wer: 'maus', symbol: '', bereich: 'form', lage: 'zarge', ziel: 'c', zeit: [], vor: [], o: null, slot: null, n: {}, kaputt: {}, stift: { c: '#ff5f8f', b: 16 } };
+const kopie = d => JSON.parse(JSON.stringify(d)), aus = l => l[Math.floor(Math.random() * l.length)];
+const ANSAGE = {}; for (const a in GEFAHR) ANSAGE[a] = GEFAHR[a].satz;
+
+// ---------- small DOM helpers ----------
+const el = (art, klasse, inhalt, tu) => {
+    const e = document.createElement(art); if (klasse) e.className = klasse;
+    if (inhalt !== undefined && inhalt !== null) for (const i of Array.isArray(inhalt) ? inhalt : [inhalt]) if (i) i.nodeType ? e.appendChild(i) : e.insertAdjacentHTML('beforeend', i);
+    if (art === 'button') e.type = 'button'; if (klasse === 'unten' || klasse === 'blase') e.dataset.rand = ''; if (tu) e.addEventListener('click', ev => { TON.starte(); if (wischtGerade()) return; tu(ev); }); return e;
+};
+const knopf = (text, bild1, tu, klasse = '') => el('button', 'knopf ' + klasse, (bild1 ? ikone(bild1, bild1 === 'spiel') : '') + `<span>${text}</span>`, () => { TON.spiel('klick'); tu(); });
+const rund = (bild1, name, tu, klasse = '') => { const k = el('button', 'rk ' + klasse, ikone(bild1), () => { TON.spiel('klick'); tu(); }); k.setAttribute('aria-label', name); k.title = name; return k; };
+const sicher = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// free part of the picture = what no panel covers (elements with data-rand="l|r|t|b", the CSS may move them with --rand)
+function raender() {
+    const r = { l: 0, t: 0, r: 0, b: 0 }, w = innerWidth, h = innerHeight;
+    for (const e of U.querySelectorAll('[data-rand]')) { const q = e.getBoundingClientRect(); if (!q.width) continue; const s = getComputedStyle(e).getPropertyValue('--rand').trim() || e.dataset.rand; if (s === 'l') r.l = Math.max(r.l, q.right); if (s === 'r') r.r = Math.max(r.r, w - q.left); if (s === 't') r.t = Math.max(r.t, q.bottom); if (s === 'b') r.b = Math.max(r.b, h - q.top); }
+    setzeRand(r.l, r.t, r.r, r.b);
+}
+const rand = (e, s) => { e.dataset.rand = s; return e; };
+function schirm(name, ...teile) { A.schirm = name; U.innerHTML = ''; U.className = 's-' + name; for (const t of teile) if (t) U.appendChild(t); raender(); dispatchEvent(new Event('t3-schirm')); }
+const wechsel = (fn, farben) => { TON.spiel('wusch'); wisch(fn, farben); }, buehne = (s, w) => { setzeSzene(s); TON.welt(w || 'titel'); TON.sturm(null); };
+const farbig = w => WELTEN[w].buehne;
+const sterne = (n, von = 3) => `<span class="sterne" role="img" aria-label="${n} von ${von} Sternen">` + Array.from({ length: von }, (_, i) => `<svg viewBox="0 0 24 24" class="${i < n ? 'an' : ''}" style="--i:${i}"><path d="M12 2.500l2.900 6 6.600.9-4.800 4.600 1.200 6.500L12 17.400l-5.900 3.100 1.200-6.500L2.500 9.400l6.600-.9z"/></svg>`).join('') + '</span>';
+const faktum = w => el('div', 'fakt', `<p><b class="echt">${ikone('haken')}Echt</b>${WELTEN[w].echt}</p><p><b class="erdacht">${ikone('stift')}Ausgedacht</b>${WELTEN[w].erdacht}</p>`);
+const kopf = (titel1, unter, zurueck, rechts) => el('header', 'kopf', [rund('zurueck', 'Zurück', zurueck), el('div', 'titel', `<h1>${titel1}</h1>${unter ? `<p>${unter}</p>` : ''}`), rechts]);
+let hinweisUhr = 0;
+const hinweis = t => { let e = document.getElementById('hinweis'); if (!e) { e = el('div'); e.id = 'hinweis'; document.body.appendChild(e); } e.textContent = t; e.className = 'da'; clearTimeout(hinweisUhr); hinweisUhr = setTimeout(() => { e.className = ''; }, 2600); };
+const blatt = (inhalt, klasse = '', beimZu) => { const h = el('div', 'huelle ' + klasse), b = el('div', 'blatt', inhalt), zu = () => { h.remove(); if (beimZu) beimZu(); }; h.appendChild(b); h.addEventListener('click', e => { if (e.target === h) zu(); }); b.prepend(rund('zu', 'Schließen', zu, 'schliess')); U.appendChild(h); return { zu, b }; };
+
+// ---------- title ----------
+export function titel() {
+    A.modus = 'frei'; A.o = null; A.slot = null; buehne(SZ.titelSzene(), 'titel'); const g = Object.values(T3.stand.sterne).reduce((a, b) => a + b, 0);
+    const m = (k, name, text, bild1, tu) => el('button', 'modus ' + k, [bild1, el('span', '', `<b>${name}</b><i>${text}</i>`)], () => { TON.spiel('schnapp'); tu(); });
+    schirm('titel', rand(el('div', 'logo', '<h1><span>Tür</span> 3026</h1><p>Türen für fremde Welten</p>'), 't'), el('div', 'ecke', [rund('album', 'Album', () => wechsel(() => album())), rund('zahnrad', 'Einstellungen', einstellungen)]),
+        rand(el('nav', 'modi', [m('frei', 'Freies Spiel', 'Alles ist möglich', planetbild('pflanzen', 88), () => wechsel(frei)), m('auftrag', 'Aufträge', g ? `${g} von ${MISSIONEN.length * 3} Sternen` : 'Kunden warten schon', gesicht('maus', 88), () => wechsel(auftraege)), m('objekt', 'Ganzes Haus', 'Türen, Fenster, Sturm', baubild('burg', 88), () => wechsel(objekte))]), 'b'));
+    nutze('schirm', 'titel');
+}
+
+// ---------- lists ----------
+export function auftraege() {
+    buehne(SZ.sternSzene(), 'titel'); A.m = null; const dran = MISSIONEN.find(m => !T3.stand.sterne[m.id]), l = el('div', 'liste karten');
+    MISSIONEN.forEach(m => l.appendChild(el('button', 'karte' + (m === dran ? ' dran' : ''), [el('div', 'kbild', [planetbild(m.welt, 104), gesicht(m.wer, 58)]), el('div', 'ktext', `<b>${m.name}</b><i>${WELTEN[m.welt].name}</i>` + sterne(T3.stand.sterne[m.id] || 0))], () => { TON.spiel('schnapp'); wechsel(() => auftrag(m), farbig(m.welt)); })));
+    schirm('liste', kopf('Aufträge', 'Wer braucht heute eine Tür?', () => wechsel(titel)), l); const e = l.querySelector('.dran'); if (e && MISSIONEN.indexOf(dran) > 5) e.scrollIntoView({ block: 'center' }); nutze('schirm', 'auftraege');
+}
+const WICON = { farbe: 'farbe', muster: 'muster', fenster: 'fenster', griff: 'griff', licht: 'licht', schild: 'schild', symbol: 'schild', extras: 'extras', form: 'form', finish: 'farbe', schutz: 'schutz' }, wunschZeile = q => `<li>${bereich(WICON[q[0]] || 'extras')}<span>${q[1]}</span></li>`;
+const AUF = { mond: 'dem Mond', mars: 'dem Mars', venus: 'der Venus', merkur: 'dem Merkur', europa: 'Europa', titan: 'dem Titan', neptun: 'dem Neptun', jupiter: 'dem Jupiter', station: 'der Raumstation', kaugummi: 'Planet Kaugummi', musik: 'Planet Musik', pflanzen: 'Planet Wuchs' };
+const weltInfo = w => rund('info', 'Über diese Welt', () => blatt([`<h2>${WELTEN[w].name}</h2><p>${WELTEN[w].unter}</p>`, faktum(w)]));
+export function auftrag(m) {
+    Object.assign(A, { modus: 'auftrag', m, welt: m.welt, bau: m.bau, wer: m.wer, symbol: m.symbol, slot: null, o: null }); buehne(SZ.auftragSzene(m), m.welt);
+    const blase = el('div', 'blase', [`<p>„${m.sagt}“</p>`, el('ul', 'wuensche', [['schutz', 'hält auf ' + AUF[m.welt]], ...m.wuensche].map(wunschZeile))]);
+    schirm('auftrag', kopf(m.name, WELTEN[m.welt].unter, () => wechsel(auftraege), weltInfo(m.welt)), blase, el('div', 'unten', knopf('Tür entwerfen', 'stift', () => { A.d = neu({ c: aus(['#5b5cf0', '#17b8a6', '#ff8a3d', '#2f9df2', '#8a5cf0']) }); neuDran(); wechsel(gestalten, farbig(m.welt)); }, 'haupt')));
+    setTimeout(() => { if (A.schirm === 'auftrag' && A.m === m) sag(m.sagt, { vorrang: true }); }, T3.test ? 0 : 900); nutze('auftrag', m.id, 'begonnen');
+}
+export function objekte() {
+    buehne(SZ.sternSzene(['#0f2f4a', '#1f6a72', '#5a3fc0']), 'titel'); const l = el('div', 'liste karten gross'), zahl = (o, a) => o.oeffnungen.filter(q => q.art === a).length;
+    for (const o of OBJEKTE) l.appendChild(el('button', 'karte', [el('div', 'hbild', [objektbild(o), gesicht(o.wer, 58)]), el('div', 'ktext', [`<b>${o.name}</b><i>${zahl(o, 'tuer')} ${zahl(o, 'tuer') > 1 ? 'Türen' : 'Tür'}, ${zahl(o, 'fenster')} Fenster</i>`, el('span', 'gef', o.sturm.map(g => gefahrsymbol(g))), sterne((T3.stand.objekte[o.id] || {}).sterne || 0)])], () => { TON.spiel('schnapp'); wechsel(() => plan(o), farbig(o.welt)); }));
+    schirm('liste', kopf('Ganzes Haus', 'Türen und Fenster aus einem Guss, fest gegen jeden Sturm', () => wechsel(titel)), l); nutze('schirm', 'objekte');
+}
+export function frei() {
+    A.modus = 'frei'; A.m = null; A.slot = null; A.o = null; const w = T3.stand.werk; if (!A.d || A.d.art === 'fenster' || A.d.plus.length) A.d = w ? neu(w.d) : SZ.look(Math.floor(Math.random() * 8));
+    if (w && !A.freiWelt) { A.freiWelt = w.welt; A.freiBau = w.bau; } A.welt = LISTE.includes(A.freiWelt) ? A.freiWelt : 'mond'; A.bau = A.freiBau || 'kuppel'; ortWer(); neuDran(); gestalten();
+}
+const ortWer = () => { const b = BAUTEN_LISTE.find(q => q[0] === A.bau), l = ['maus', 'katze', 'baer', 'krake', 'roboter', 'fuchs', 'frosch', 'hase', 'eisbaer', 'glibber', 'geist', 'oma']; A.symbol = b && b[3]; A.wer = l[(LISTE.indexOf(A.welt) * 5 + A.bau.length) % l.length]; };
+const neuDran = () => { A.zeit = []; A.vor = []; A.bereich = 'form'; A.lage = 'zarge'; };
+
+// ---------- design ----------
+const BER = [['form', 'Form'], ['farbe', 'Farbe'], ['muster', 'Muster'], ['fenster', 'Fenster'], ['griff', 'Griff'], ['licht', 'Licht'], ['schild', 'Schild'], ['extras', 'Extras'], ['schutz', 'Schutz']];
+const BERF = [['form', 'Form'], ['farbe', 'Farbe'], ['muster', 'Muster'], ['fenster', 'Glas'], ['licht', 'Licht'], ['extras', 'Extras'], ['plus', 'Schutz']], BERO = BER.slice(0, 8).concat([['plus', 'Schutz']]);
+const bereiche = () => A.slot ? (A.d.art === 'fenster' ? BERF : BERO) : BER;
+export function setze(o, still) { A.zeit.push(kopie(A.d)); if (A.zeit.length > 400) A.zeit.shift(); A.vor = []; Object.assign(A.d, o); geaendert(still); }
+function geaendert(still) {
+    A.H.t0 = B.st; if (!still) TON.spiel('schnapp'); if (A.modus === 'frei') { T3.stand.werk = { d: kopie(A.d), welt: A.welt, bau: A.bau }; clearTimeout(A.uhr); A.uhr = setTimeout(T3.sichere, 500); }
+    zettel(); knoepfe();
+}
+const schritt = (von, nach) => { if (!von.length) return; nach.push(kopie(A.d)); const v = von.pop(); for (const k in A.d) delete A.d[k]; Object.assign(A.d, v); geaendert(true); TON.spiel('zurueck'); optionen(); };
+function knoepfe() { const u = U.querySelector('.undo'), r = U.querySelector('.redo'); if (u) { u.disabled = !A.zeit.length; r.disabled = !A.vor.length; } }
+export function gestalten() {
+    const fe = A.d.art === 'fenster', L = bereiche(), w = A.o ? A.o.welt : A.welt; if (!L.some(q => q[0] === A.bereich)) A.bereich = L[0][0];
+    A.H = { d: A.d, t0: -9, lage: null, welt: w, malen: false, nachts: false }; const s = SZ.werkSzene(A.H); s.tipp = tuerTipp; s.zieh = malen; buehne(s, w);
+    const leiste = rand(el('nav', 'leiste', L.map(([k, n]) => { const b = el('button', 'reiter', [bereich(k), `<span>${n}</span>`], () => { TON.spiel('klick'); A.bereich = k; optionen(true); }); b.dataset.k = k; b.setAttribute('aria-label', n); return b; })), 'l');
+    const zurueck = () => A.slot ? wechsel(() => plan(A.o)) : A.modus === 'auftrag' ? wechsel(auftraege) : wechsel(titel);
+    const wuerfeln = () => { TON.spiel('wuerfel'); setze(SZ.wuerfel(A.d), true); optionen(); streu(26, { x: 960, y: 560, v0: 200, v1: 700, g: 500, art: 'stern', r0: 6, r1: 13 }); };
+    schirm('werk', el('div', 'oben', [rund('zurueck', 'Zurück', zurueck), rund('undo', 'Rückgängig', () => schritt(A.zeit, A.vor), 'undo'), rund('redo', 'Wiederholen', () => schritt(A.vor, A.zeit), 'redo'), rund('wuerfel', 'Zufall', wuerfeln, 'wurf'), fe ? null : rund('mond', 'Licht an und aus', () => { A.H.nachts = !A.H.nachts; })]), leiste, rand(el('aside', 'pult', [el('div', 'wahl'), el('div', 'zettel')]), 'r'));
+    optionen(true); zettel(); knoepfe(); raender(); nutze('schirm', 'gestalten');
+}
+function tuerTipp(a, b) {      // a tap opens and closes the door in the workshop
+    if (A.d.art === 'fenster' || A.H.lage || A.H.malen || Math.abs(a - 960) > 260 || b < 280 || b > 920) return false;
+    const h = A.H; h.ziel = h.ziel ? 0 : 1; TON.spiel(h.ziel ? 'tuerauf' : 'tuerzu'); if (h.ziel && A.d.extras.includes('klingel')) TON.spiel(A.d.klang);
+    return true;
+}
+let strich = null;
+function malen(ph, a, b) {
+    if (!A.H.malen) return false; const u = Math.round(a - 960), v = Math.round(b - 904);
+    if (ph === 'ab') { A.zeit.push(kopie(A.d)); A.vor = []; strich = [A.stift.c, A.stift.b, u, v]; A.d.bild.push(strich); if (A.d.bild.length > 260) A.d.bild.shift(); }
+    else if (ph === 'zug' && strich) { const n = strich.length; if (Math.hypot(strich[n - 2] - u, strich[n - 1] - v) > 7 && n < 700) strich.push(u, v); }
+    else if (strich) { strich = null; geaendert(true); }
+    return true;
+}
+const reihe = (feld, l, wert, tu, klasse = '') => el('div', 'raster ' + klasse, l.map(([k, n]) => { const an = Array.isArray(wert) ? wert.includes(k) : wert === k, b = el('button', 'opt' + (an ? ' an' : ''), [optionsbild(feld, k, A.d), `<span>${n}</span>`], () => tu(k)); b.dataset.w = k; b.setAttribute('aria-pressed', an); return b; }));
+const palette = (wert, tu, l = PALETTE) => {
+    const e = el('div', 'palette', l.map(c => { const b = el('button', 'fleck' + (c === wert ? ' an' : ''), null, () => { tu(c); optionen(); }); b.style.setProperty('--c', c); b.setAttribute('aria-label', 'Farbe ' + (l.indexOf(c) + 1)); return b; }));
+    const f = el('label', 'fleck frei' + (l.includes(wert) ? '' : ' an'), '<input type="color" aria-label="Eigene Farbe">'), i = f.firstChild; f.style.setProperty('--c', wert); i.value = wert; let erst = true;
+    i.addEventListener('input', () => { tu(i.value, true); if (!erst) A.zeit.pop(); erst = false; f.style.setProperty('--c', i.value); }); i.addEventListener('change', () => { erst = true; optionen(); }); e.appendChild(f); return e;
+};
+const abschnitt = t => el('h3', '', t);
+const FELDER = {
+    form: (d, fe, wahl) => [wahl('form', fe ? WAHL.fform : WAHL.form)],
+    farbe: (d, fe, wahl) => [el('div', 'umschalter', [['c', fe ? 'Innen' : 'Tür'], ['ca', fe ? 'Zierring' : 'Griff, Zier'], ['cr', 'Rahmen']].map(([z, t]) => el('button', A.ziel === z ? 'an' : '', `<i style="background:${d[z]}"></i>${t}`, () => { A.ziel = z; TON.spiel('klick'); optionen(); }))), palette(d[A.ziel], (c, s) => setze({ [A.ziel]: c }, s)), abschnitt('Oberfläche'), wahl('finish', WAHL.finish)],
+    muster: (d, fe, wahl) => [...(A.H.malen ? [el('p', 'klein', 'Male mit dem Finger direkt auf die Tür.'), palette(A.stift.c, c => { A.stift.c = c; TON.spiel('klick'); }), el('div', 'staerken', [6, 16, 34, 70].map(b => el('button', 'staerke' + (A.stift.b === b ? ' an' : ''), `<i style="width:${8 + b * .45}px;height:${8 + b * .45}px;background:${A.stift.c}"></i>`, () => { A.stift.b = b; TON.spiel('klick'); optionen(); })).concat([knopf('Alles weg', 'radier', () => setze({ bild: [] }), 'klein')])), abschnitt('Muster')] : d.muster !== 'ohne' ? [palette(d.cm, (c, s) => setze({ cm: c }, s))] : []), wahl('muster', fe ? WAHL.muster.filter(q => q[0] !== 'selbst') : WAHL.muster)],
+    fenster: (d, fe, wahl) => [wahl('fenster', fe ? WAHL.glas : WAHL.fenster)],
+    griff: (d, fe, wahl) => [wahl('griff', WAHL.griff)],
+    licht: (d, fe, wahl) => [d.licht !== 'ohne' ? palette(d.cl, (c, s) => setze({ cl: c }, s), ['#ffd23f', '#ff8a3d', '#ff5f8f', '#d06af0', '#7a8aff', '#7ff0ff', '#a8e05a', '#ffffff']) : null, wahl('licht', WAHL.licht)],
+    schild: (d, fe, wahl) => {
+        const t = el('input', 'texteingabe'); Object.assign(t, { type: 'text', maxLength: 14, placeholder: 'Name oder Nummer', value: d.text, autocomplete: 'off' }); t.setAttribute('aria-label', 'Text auf dem Schild'); let erst = true;
+        t.addEventListener('input', () => { const o = { text: t.value }; if (d.schild === 'ohne' && t.value) o.schild = 'tafel'; if (erst) { setze(o, true); erst = false; } else { Object.assign(A.d, o); geaendert(true); } }); t.addEventListener('keydown', e => { if (e.key === 'Enter') t.blur(); }); t.addEventListener('change', () => { scrollTo(0, 0); optionen(); });
+        return [t, wahl('schild', WAHL.schild), abschnitt('Symbol'), wahl('symbol', WAHL.symbol, 'eng'), ...(d.text ? [abschnitt('Schrift'), wahl('schrift', WAHL.schrift, 'eng')] : [])];
+    },
+    extras: (d, fe) => [reihe('extras', fe ? WAHL.fextras : WAHL.extras, d.extras, v => { const e = d.extras.includes(v) ? d.extras.filter(q => q !== v) : d.extras.concat([v]); setze({ extras: e }); if (v === 'klingel' && e.includes(v)) TON.spiel(d.klang); optionen(); }), ...(d.extras.includes('klingel') ? [abschnitt('Klingelton'), el('div', 'toene', WAHL.klang.map(([v, t]) => el('button', d.klang === v ? 'an' : '', t, () => { setze({ klang: v }, true); TON.spiel(v); optionen(); })))] : [])],
+    plus: d => {
+        const q = A.slot; return [el('p', 'klein', 'Hier trifft ein: <b>' + q.g.map(z => sturmName(z)).join(' und ') + '</b>'), reihe('plus', WAHL.plus, d.plus, v => {
+            let e = d.plus.includes(v) ? d.plus.filter(z => z !== v) : d.plus.concat([v]); if (v === 'schutzschirm' && e.includes(v) && Object.keys(A.n).some(i => i !== q.id && A.n[i].plus.includes(v))) { hinweis('Der Strom reicht nur für einen Schutzschirm im Haus.'); TON.spiel('falsch'); return; }
+            if (e.length > 2) { hinweis('Hier passen zwei Schutzteile hin.'); e = e.slice(1); } setze({ plus: e }); optionen();
+        })];
+    },
+    schutz: d => {
+        const S = SCHICHT[A.lage], zeichen = n => n > 0 ? '+'.repeat(Math.min(4, n)) : '−'.repeat(-n); return [el('div', 'umschalter lagen', Object.keys(LAGENNAME).map(l => el('button', A.lage === l ? 'an' : '', LAGEKURZ[l], () => { A.lage = l; TON.spiel('klick'); optionen(); }))), balken(), el('div', 'raster teile', Object.keys(S).map(v => {
+            const T = S[v], b = el('button', 'opt teil' + (d.schutz[A.lage] === v ? ' an' : ''), [optionsbild(A.lage, v, d), el('span', '', `<b>${T.name}${T.echt ? '' : ' <em>3026</em>'}</b><small>${T.satz}</small><u>${Object.keys(T.e).map(a => `<i class="${T.e[a] > 0 ? 'plus' : 'minus'}">${ACHSEN[a][0]} ${zeichen(T.e[a])}</i>`).join('')}</u>`)], () => { setze({ schutz: Object.assign({}, d.schutz, { [A.lage]: v }) }); optionen(); }); b.dataset.w = v; b.setAttribute('aria-pressed', d.schutz[A.lage] === v); return b;
+        }))];
+    }
+};
+const LAGEKURZ = { zarge: 'Zarge', kern: 'Kern', lage: 'Lage', schloss: 'Schloss', haut: 'Haut' };
+const sturmName = g => g === 'saeure' && A.o && A.o.regen ? A.o.regen : STURM[g].name;
+export function optionen(neuAuf) {
+    const w = U.querySelector('.wahl'); if (!w) return; const d = A.d, k = A.bereich, oben = neuAuf ? 0 : w.scrollTop, fe = d.art === 'fenster';
+    for (const b of U.querySelectorAll('.reiter')) { b.classList.toggle('an', b.dataset.k === k); if (b.dataset.k === k && neuAuf) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    A.H.lage = k === 'schutz' ? A.lage : null; A.H.malen = k === 'muster' && d.muster === 'selbst' && !fe; if (A.H.offen) { A.H.ziel = 0; A.H.offen = 0; } w.innerHTML = '';
+    const wahl = (feld, l, klasse) => reihe(feld, l, d[feld], v => { setze({ [feld]: v }); optionen(); }, klasse); w.appendChild(el('h2', '', (bereiche().find(q => q[0] === k) || [])[1])); for (const t of FELDER[k](d, fe, wahl)) if (t) w.appendChild(t); w.scrollTop = oben;
+}
+// bars: what the world asks for
+function balken() { return el('div', 'balken', urteil(A.d.schutz, WELTEN[A.welt].soll).liste.map(q => { const p = Math.min(1, q.ist / q.soll); return `<div class="${q.ok ? 'gut' : p >= .5 ? 'mittel' : 'schlecht'}"><span>${ACHSEN[q.achse][0]}</span><b><i style="width:${Math.round(p * 100)}%"></i></b><em>${q.ok ? ikone('haken') : ''}</em></div>`; })); }
+function zettel() {      // order card below the choices
+    const z = U.querySelector('.zettel'); if (!z) return; z.innerHTML = ''; const d = A.d;
+    if (A.slot) { z.append(el('div', 'zk', [el('span', 'gef', A.slot.g.map(g => gefahrsymbol(g, geschuetzt(d, g)))), `<b>${A.slot.g.every(g => geschuetzt(d, g)) ? 'Gut geschützt' : 'Braucht noch Schutz'}</b>`]), knopf('Einsetzen', 'haken', einsetzen, 'haupt')); return; }
+    if (A.modus === 'auftrag') {
+        const l = [['schutz', 'hält', urteil(d.schutz, WELTEN[A.welt].soll).ok], ...A.m.wuensche.map(q => [q[0], q[1], q[2](d)])];
+        z.append(el('div', 'zk', [gesicht(A.wer, 52), el('div', 'chips', l.map(q => el('button', 'chip' + (q[2] ? ' ok' : ''), (q[2] ? ikone('haken') : '') + `<span>${q[1]}</span>`, () => { TON.spiel('klick'); A.bereich = { symbol: 'schild', finish: 'farbe' }[q[0]] || q[0]; optionen(true); })))]), knopf('Testen', 'spiel', testen, 'haupt')); return;
+    }
+    z.append(el('button', 'zk ortwahl', [planetbild(A.welt, 52), el('span', '', `<b>${WELTEN[A.welt].name}</b><i>Ort ändern</i>`)], () => { TON.spiel('klick'); ortWaehlen(); }), el('div', 'zwei', [knopf('Testen', 'spiel', testen, 'haupt'), knopf('Einbauen', 'haus', () => wechsel(() => fertig(false), farbig(A.welt)), 'zweit')]));
+}
+export const HAUSNAME = { kuppel: 'Kuppel', turm: 'Leuchtturm', eisdiele: 'Eisdiele', sternwarte: 'Sternwarte', muehle: 'Windmühle', schule: 'Schule', hotel: 'Hotel', uboot: 'U-Boot', glashaus: 'Gewächshaus', werkstatt: 'Werkstatt', burg: 'Burg', zelt: 'Zirkuszelt', disko: 'Tanzhalle', rakete: 'Rakete', pilz: 'Pilzhaus', buecher: 'Bücherei', modul: 'Station', kanne: 'Teekanne', schnecke: 'Schnecke' };
+function ortWaehlen() {
+    const zurueck = () => { ortWer(); const b = A.bereich; gestalten(); A.bereich = b; optionen(true); geaendert(true); }, g = blatt(null, 'breit', zurueck);
+    const wahl = (n, l, an, tu) => [el('h2', '', n), el('div', 'raster welten', l.map(([k, bild1, t]) => { const b = el('button', 'opt' + (k === an ? ' an' : ''), [bild1(), `<span>${t}</span>`], () => { TON.spiel('schnapp'); tu(k); zeichne(); }); b.dataset.w = k; return b; }))];
+    const zeichne = () => { const oben = g.b.scrollTop; while (g.b.children.length > 1) g.b.lastChild.remove(); g.b.append(...wahl('Welche Welt?', LISTE.map(w => [w, () => planetbild(w, 84), WELTEN[w].name]), A.welt, k => { A.welt = A.freiWelt = k; }), faktum(A.welt), ...wahl('Welches Haus?', BAUTEN_LISTE.map(q => [q[0], () => baubild(q[0], 84), HAUSNAME[q[0]]]), A.bau, k => { A.bau = A.freiBau = k; }), knopf('Fertig', 'haken', g.zu, 'haupt')); g.b.scrollTop = oben; }; zeichne();
+}
+
+// ---------- test ----------
+export function testen() { TON.starte(); wechsel(pruefung, farbig(A.welt)); }
+function pruefung() {
+    const liste = el('div', 'proben'), satz = el('div', 'untertitel');
+    const S = SZ.pruefSzene({ d: kopie(A.d), welt: A.welt, bau: A.bau, wer: A.wer, symbol: A.symbol, soll: WELTEN[A.welt].soll, stand: l => { liste.innerHTML = l.map(q => `<span class="z${q.z}" style="--c:${ACHSEN[q.achse][1]}">${q.z === 2 ? ikone('haken') : q.z === 3 ? ikone('zu') : ''}${ACHSEN[q.achse][0]}</span>`).join(''); }, ansage: a => { satz.textContent = ANSAGE[a]; sag(ANSAGE[a], { vorrang: true }); }, fertig: (ok, achse, panne) => { if (A.schirm !== 'pruefung') return; satz.textContent = ''; ok ? wechsel(() => fertig(true), farbig(A.welt)) : daneben(achse, panne); } });
+    buehne(S, A.welt); schirm('pruefung', liste, satz, el('div', 'ecke', rund('ueber', 'Schneller', () => S.spring()))); nutze('schirm', 'test');
+}
+function daneben(achse, panne) {
+    const key = A.welt + '-' + achse, neuK = !T3.stand.karten[key], t = tipp(A.d.schutz, WELTEN[A.welt].soll), T = t && SCHICHT[t.n][t.k], satz = PANNENSATZ[panne]; T3.stand.karten[key] = (T3.stand.karten[key] || 0) + 1; T3.sichere(); A.schirm = 'daneben'; sag(satz, { vorrang: true }); nutze('welt', A.welt, 'Panne ' + ACHSEN[achse][0]); if (neuK) { nutze('karte', key, 'gefunden'); setTimeout(() => TON.spiel('stern'), 500); }
+    U.appendChild(el('div', 'urteil', [el('div', 'fundkarte' + (neuK ? ' neu' : ''), [kartenbild(A.welt, achse, true, A.d), `<b>${KARTEN[key] || 'Verrückte Tür'}</b>${neuK ? '<i>Neu im Album!</i>' : ''}`]), el('div', 'utext', [`<h2>Hoppla!</h2><p>${satz}</p>`, T ? el('p', 'tipp', [optionsbild(t.n, t.k, A.d), `<span>Tipp: <b>${T.name}</b> beim Teil „${LAGENNAME[t.n]}“ hilft.</span>`]) : null,
+        el('div', 'zwei', [knopf('Verbessern', 'stift', () => { A.bereich = 'schutz'; if (t) A.lage = t.n; wechsel(gestalten, farbig(A.welt)); }, 'haupt'), knopf('Noch mal', 'undo', () => wechsel(pruefung, farbig(A.welt)), 'zweit')]), A.modus === 'frei' ? knopf('Trotzdem einbauen', 'haus', () => wechsel(() => fertig(false), farbig(A.welt)), 'klein') : null])]));
+}
+
+// ---------- delivered ----------
+export function fertig(geprueft) {
+    const d = kopie(A.d), o = { d, welt: A.welt, bau: A.bau, wer: A.wer, symbol: A.symbol }, au = A.modus === 'auftrag'; buehne(SZ.fertigSzene(o), A.welt); let n = 0, w = [];
+    if (au) { w = A.m.wuensche.map(q => q[2](d)); n = 1 + w.filter(Boolean).length; T3.stand.sterne[A.m.id] = Math.max(T3.stand.sterne[A.m.id] || 0, n); nutze('auftrag', A.m.id, n + ' Sterne'); } else nutze('welt', A.welt, geprueft ? 'bestanden' : 'eingebaut');
+    T3.stand.tueren.push({ d, welt: A.welt, bau: A.bau, wer: A.wer, symbol: A.symbol, m: au ? A.m.id : null, s: n, z: Date.now() }); if (T3.stand.tueren.length > 160) T3.stand.tueren.shift(); T3.stand.gebaut++; T3.sichere(); konfetti(140);
+    const i = au ? MISSIONEN.indexOf(A.m) : -1, weiter = au ? (MISSIONEN.slice(i + 1).concat(MISSIONEN).find(q => !T3.stand.sterne[q.id]) || MISSIONEN[(i + 1) % MISSIONEN.length]) : null, alle = au && !T3.stand.alle && MISSIONEN.every(q => T3.stand.sterne[q.id]);
+    const liste = au ? el('ul', 'wuensche', [['', 'hält', 1], ...A.m.wuensche.map((q, j) => ['', q[1], w[j]])].map(q => `<li class="${q[2] ? 'ok' : 'nein'}">${ikone(q[2] ? 'haken' : 'zu')}<span>${q[1]}</span></li>`)) : null;
+    schirm('fertig', el('div', 'preis', [`<h2>${geprueft ? 'Fertig eingebaut!' : 'Eingebaut!'}</h2>`, n ? sterne(n) : null, liste]), el('div', 'unten', [rund('foto', 'Foto speichern', () => fotoSpeichern(o)), knopf('Ändern', 'stift', () => wechsel(gestalten, farbig(A.welt)), 'zweit'), knopf(au ? 'Nächster Auftrag' : 'Nächste Tür', 'weiter', () => { if (au) wechsel(() => auftrag(weiter), farbig(weiter.welt)); else { A.d = SZ.wuerfel(neu({})); neuDran(); wechsel(gestalten); } }, 'haupt')]), el('div', 'ecke', rund('haus', 'Zum Startbild', () => wechsel(titel))));
+    for (let k = 0; k < n; k++) setTimeout(() => { if (A.schirm === 'fertig') TON.spiel('stern'); }, 700 + k * 420);
+    setTimeout(() => { if (A.schirm !== 'fertig') return; sag(alle ? 'Alle Aufträge geschafft! Du bist der beste Türenbauer der Galaxis!' : geprueft ? aus(LOB) : aus(DANK), { vorrang: true }); if (alle) { T3.stand.alle = 1; T3.sichere(); hinweis('Alle 24 Aufträge geschafft!'); konfetti(200); } }, 600); if (geprueft && au && !alle) setTimeout(() => { if (A.schirm === 'fertig') sag(aus(DANK)); }, 2400); nutze('schirm', 'fertig');
+}
+export async function fotoSpeichern(o, cv) {
+    TON.spiel('foto'); blitz(.5); const c = cv || SZ.foto(document.createElement('canvas'), o, 1920, 1080), bl = await new Promise(r => c.toBlob(r, 'image/png')); T3.fotos = (T3.fotos || 0) + (bl && bl.size > 9999 ? 1 : 0); nutze('foto', 'tuer', 'gespeichert'); if (T3.test) return;
+    try { const f = new File([bl], 'tuer-3026.png', { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] }) && matchMedia('(pointer: coarse)').matches) { await navigator.share({ files: [f] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'tuer-3026.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); hinweis('Foto gespeichert');
+}
+
+// ---------- whole building ----------
+export function plan(o) {
+    if (A.o !== o) { A.o = o; A.n = {}; A.kaputt = {}; A.letzte = null; const s = T3.stand.objekte[o.id]; if (s && s.n) for (const q of o.oeffnungen) if (s.n[q.id]) A.n[q.id] = neu(s.n[q.id]); }
+    A.modus = 'objekt'; A.slot = null; A.m = null; const w = WELTEN[o.welt]; buehne(planSzene(o, { n: A.n, kaputt: A.kaputt }, q => { if (wischtGerade()) return; TON.spiel('schnapp'); oeffnung(q); }), o.welt);
+    const b = bilanz(o, A.n), z = l => l.filter(q => A.n[q.id]).length, zeile = (n, art) => { const l = o.oeffnungen.filter(q => q.art === art); return `<div class="zaehl"><span>${n}</span><b>${z(l)} / ${l.length}</b><p>${l.map(q => `<i class="${A.n[q.id] ? 'an' : ''}"></i>`).join('')}</p></div>`; }, da = z(o.oeffnungen);
+    const gefahren = o.sturm.map(g => { const l = o.oeffnungen.filter(q => q.g.includes(g)), k = l.filter(q => A.n[q.id] && geschuetzt(A.n[q.id], g)).length; return el('li', k === l.length ? 'ok' : '', [gefahrsymbol(g, k === l.length ? true : undefined), `<span>${sturmName(g)}</span><b>${k} / ${l.length}</b>`]); });
+    const wuerfeln = () => { for (const q of o.oeffnungen) if (!A.n[q.id]) A.n[q.id] = SZ.wuerfel(neu({ art: q.art, form: 'rund', fenster: 'klar' })); TON.spiel('wuerfel'); merkeObjekt(); plan(o); };
+    schirm('plan', el('div', 'oben', [rund('zurueck', 'Zurück', () => { A.o = null; wechsel(objekte); }), rund('info', 'Über diese Welt', () => blatt([`<h2>${w.name}</h2><p>${w.unter}</p>`, faktum(o.welt), '<h3>Was hilft wogegen?</h3><p class="klein">Klappladen gegen Meteoriten, Abperlschicht gegen Regen, Hitzespiegel gegen Hitze, Federn gegen Beben, Druckring gegen Druck. Der Schutzschirm hilft gegen Meteoriten und Regen, aber es gibt nur einen im Haus.</p>']))]),
+        rand(el('aside', 'pult planung', [`<h2>${o.name}</h2><p class="klein">${o.satz}</p>${zeile('Türen', 'tuer')}${zeile('Fenster', 'fenster')}`, el('ul', 'gefahren', gefahren), el('div', 'zwei', [da ? knopf('Stil für alle', 'kopieren', stilAlle, 'zweit') : null, b.offen ? knopf(da ? 'Rest würfeln' : 'Alles würfeln', 'wuerfel', wuerfeln, 'zweit') : null]), knopf('Sturm starten', 'blitz', () => { if (bilanz(o, A.n).offen) { hinweis('Erst alle leeren Stellen füllen.'); TON.spiel('falsch'); return; } wechsel(sturm, farbig(o.welt)); }, 'haupt sturm' + (b.offen ? ' matt' : ''))]), 'r'));
+    if (!da) sag('Tippe auf eine leere Stelle. Dort kommt eine Tür oder ein Fenster hin.', { vorrang: true }); nutze('schirm', 'plan');
+}
+const merkeObjekt = () => { const s = T3.stand.objekte[A.o.id] = T3.stand.objekte[A.o.id] || { sterne: 0 }; s.n = kopie(A.n); T3.sichere(); };
+function stilAlle() {
+    const l = A.o.oeffnungen.filter(q => A.n[q.id]), v = A.n[(l.find(q => q.id === A.letzte) || l[0]).id]; for (const q of A.o.oeffnungen) { const d = A.n[q.id] = A.n[q.id] || neu({ art: q.art, form: q.art === 'fenster' ? 'rund' : 'bogen', fenster: q.art === 'fenster' ? 'kreuz' : 'rund' }); for (const k of ['c', 'ca', 'cr', 'finish', 'cm', 'licht', 'cl']) d[k] = v[k]; d.muster = v.muster === 'selbst' ? 'ohne' : v.muster; }
+    TON.spiel('richtig'); merkeObjekt(); hinweis('Farbe, Muster und Licht übertragen'); plan(A.o);
+}
+function oeffnung(q) {
+    A.slot = q; const v = A.n[A.letzte] || Object.values(A.n)[0], stil = v ? { c: v.c, ca: v.ca, cr: v.cr, finish: v.finish, muster: v.muster === 'selbst' ? 'ohne' : v.muster, cm: v.cm, licht: v.licht, cl: v.cl } : { c: aus(['#5b5cf0', '#17b8a6', '#ff8a3d', '#ff5f8f']) };
+    A.d = A.n[q.id] ? neu(A.n[q.id]) : neu(Object.assign(stil, { art: q.art, form: q.art === 'fenster' ? 'rund' : 'bogen', fenster: q.art === 'fenster' ? 'kreuz' : 'rund' })); neuDran(); if (A.kaputt[q.id]) A.bereich = 'plus'; wechsel(gestalten, farbig(A.o.welt));
+}
+function einsetzen() { const q = A.slot; A.n[q.id] = kopie(A.d); A.letzte = q.id; delete A.kaputt[q.id]; merkeObjekt(); TON.spiel('tuerzu'); wechsel(() => { plan(A.o); puff(q.x, q.y - (q.art === 'tuer' ? 200 * q.s : 0), 16); }, farbig(A.o.welt)); }
+function sturm() {
+    const o = A.o, satz = el('div', 'untertitel'), n = kopie(A.n);
+    const S = sturmSzene(o, n, {
+        ansage: g => { const t = g === 'saeure' && o.regen ? 'Methanregen! Tropft da etwas?' : STURM[g].satz; satz.textContent = t; sag(t, { vorrang: true }); }, fertig: k => {
+            if (A.schirm !== 'sturm') return; satz.textContent = ''; const zahl = Object.keys(k).length;
+            if (zahl) { A.kaputt = k; nutze('objekt', o.id, 'Sturm verloren'); const t = zahl === 1 ? 'Fast! Eine Stelle braucht besseren Schutz.' : 'Oje! Einige Stellen brauchen besseren Schutz.'; sag(t, { vorrang: true }); U.appendChild(el('div', 'urteil schmal', el('div', 'utext', [`<h2>${zahl === 1 ? 'Fast geschafft!' : 'Hoppla!'}</h2><p>${t}</p>`, knopf('Reparieren', 'stift', () => wechsel(() => plan(o), farbig(o.welt)), 'haupt')]))); return; }
+            const b = bilanz(o, n), s = 1 + (b.guss ? 1 : 0) + (b.besonders ? 1 : 0), e = T3.stand.objekte[o.id] = T3.stand.objekte[o.id] || {}, li = (ok, t) => `<li class="${ok ? 'ok' : 'nein'}">${ikone(ok ? 'haken' : 'zu')}<span>${t}</span></li>`; e.sterne = Math.max(e.sterne || 0, s); T3.stand.gebaut += o.oeffnungen.length; T3.sichere(); nutze('objekt', o.id, s + ' Sterne');
+            U.append(el('div', 'preis', [`<h2>Der Sturm ist vorbei!</h2>`, sterne(s), `<ul class="wuensche">${li(1, 'alles heil geblieben')}${li(b.guss, 'aus einem Guss')}${li(b.besonders, 'überall Licht oder Extras')}</ul>`]), el('div', 'unten', [rund('foto', 'Foto speichern', () => fotoSpeichern(null, B.cv)), knopf('Ändern', 'stift', () => wechsel(() => plan(o), farbig(o.welt)), 'zweit'), knopf('Nächstes Haus', 'weiter', () => { A.o = null; wechsel(objekte); }, 'haupt')]));
+            for (let i = 0; i < s; i++) setTimeout(() => TON.spiel('stern'), 500 + i * 420); sag('Geschafft! Das ganze Haus steht noch. Und wie schön es leuchtet!', { vorrang: true });
+        }
+    }); buehne(S, o.welt); schirm('sturm', satz, el('div', 'ecke', rund('ueber', 'Schneller', () => S.spring()))); nutze('schirm', 'sturm');
+}
+
+// ---------- album ----------
+export function album(seite = 'tueren') {
+    buehne(SZ.sternSzene(['#2a1250', '#7a2f8a', '#ff8a7a']), 'titel'); const L = T3.stand.tueren, K = Object.keys(KARTEN), da = K.filter(k => T3.stand.karten[k]).length, auf = [], l = el('div', 'liste ' + (seite === 'tueren' ? 'bilder' : 'sammel'));
+    const um = el('div', 'umschalter gross', [['tueren', `Meine Türen (${L.length})`], ['karten', `Verrückte Türen (${da} von ${K.length})`]].map(([k, t]) => el('button', k === seite ? 'an' : '', t, () => { TON.spiel('klick'); album(k); })));
+    if (seite === 'tueren') { if (!L.length) l.appendChild(el('p', 'leer', 'Noch keine Tür eingebaut. Die erste kommt hierher.')); L.slice().reverse().forEach(e => { const c = document.createElement('canvas'); auf.push(() => SZ.foto(c, Object.assign({}, e, { d: neu(e.d) }), 300, 220)); l.appendChild(el('button', 'bildk', [c, `<span>${sicher(e.d.text || WELTEN[e.welt].name)}</span>`], () => { TON.spiel('schnapp'); wechsel(() => besuch(e), farbig(e.welt)); })); }); }
+    else for (const k of K) { const [w, a] = k.split('-'), h = T3.stand.karten[k], e = el('div', 'sk' + (h ? '' : ' zu'), `<b>${h ? KARTEN[k] : '?'}</b><i>${WELTEN[w].name}</i>`); auf.push(() => e.prepend(kartenbild(w, a, !!h, SZ.look(k.length * 3 + a.length)))); l.appendChild(e); }
+    schirm('liste', kopf('Album', '', () => wechsel(titel)), um, l); const mal = () => { if (!l.isConnected || !auf.length) return; const t = performance.now(); while (auf.length && performance.now() - t < 24) { try { auf.shift()(); } catch (e) { T3.fehler(e); } } setTimeout(mal, 16); }; mal(); nutze('schirm', 'album');
+}
+function besuch(e) {
+    const o = Object.assign({}, e, { d: neu(e.d) }), m = MISSIONEN.find(q => q.id === e.m); buehne(SZ.fertigSzene(o), e.welt);
+    schirm('fertig', el('div', 'preis', `<h2>${sicher(e.d.text || (m ? m.name : WELTEN[e.welt].name))}</h2>${e.s ? sterne(e.s) : ''}`), el('div', 'unten', [rund('foto', 'Foto speichern', () => fotoSpeichern(o)), knopf('Weiterbauen', 'stift', () => { A.d = neu(e.d); A.freiWelt = e.welt; A.freiBau = e.bau; wechsel(frei, farbig(e.welt)); }, 'haupt')]), el('div', 'ecke', rund('zurueck', 'Zurück', () => wechsel(() => album()))));
+}
+
+// ---------- settings ----------
+export function einstellungen() {
+    const E = T3.einst, g = blatt(null), zeile = (n, k, tu) => { const b = el('button', 'schalter' + (E[k] ? ' an' : ''), `<span>${n}</span><i></i>`, () => { E[k] = !E[k]; T3.sichereEinst(); TON.pegel(); if (tu) tu(); TON.spiel('klick'); b.classList.toggle('an', E[k]); b.setAttribute('aria-pressed', E[k]); }); b.setAttribute('aria-pressed', E[k]); return b; };
+    const q = el('div', 'umschalter', [['auto', 'Auto'], ['0', 'Hoch'], ['1', 'Mittel'], ['2', 'Sparsam']].map(([k, n]) => { const b = el('button', E.guete === k ? 'an' : '', n, () => { E.guete = k; T3.sichereEinst(); B.stufe = k === 'auto' ? 0 : +k; groesse(); TON.spiel('klick'); for (const c of q.children) c.classList.toggle('an', c === b); }); return b; })); let sich = 0;
+    const weg = knopf('Alles löschen', 'zu', () => { const s = weg.querySelector('span'); if (!sich) { sich = 1; s.textContent = 'Wirklich löschen?'; setTimeout(() => { sich = 0; s.textContent = 'Alles löschen'; }, 4000); return; } T3.stand = { v: 1, sterne: {}, karten: {}, tueren: [], objekte: {}, werk: null, gebaut: 0 }; T3.sichere(); A.d = null; A.freiWelt = null; titel(); hinweis('Alles gelöscht'); }, 'klein');
+    g.b.append(el('h2', '', 'Einstellungen'), zeile('Geräusche', 'klang'), zeile('Musik', 'musik'), zeile('Stimme', 'stimme', () => { if (!E.stimme) T3.stimme.stop(); }), el('h3', '', 'Bildqualität'), q, el('div', 'zwei', [knopf('Nutzung ansehen', 'album', () => { if (window.NUTZUNG) NUTZUNG.ansicht(); }, 'klein'), weg]), el('p', 'klein', `Fassung ${T3.VERSION}. Schon ${T3.stand.gebaut} Türen und Fenster eingebaut. Alles bleibt auf diesem Gerät. Schrift: Nunito (OFL). Stimme: vom Computer erzeugt (Supertonic).`));
+}
+
+// ---------- fingers on the picture ----------
+function finger(cv) {
+    let ab = null; const auf = (ph, e) => { const s = B.szene, [a, b] = ort(e.clientX, e.clientY); return s && s.zieh ? s.zieh(ph, a, b) : false; };
+    cv.addEventListener('pointerdown', e => { TON.starte(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); if (ab) return; ab = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (q) { /* made by a test */ } ab.zieht = auf('ab', e); e.preventDefault(); });
+    cv.addEventListener('pointermove', e => { if (!ab || ab.id !== e.pointerId || !ab.zieht) return; const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of l.length ? l : [e]) auf('zug', q); });
+    cv.addEventListener('pointerup', e => { if (!ab || ab.id !== e.pointerId) return; const s = B.szene, [a, b] = ort(e.clientX, e.clientY); if (ab.zieht) auf('hoch', e); else if (Math.hypot(e.clientX - ab.x, e.clientY - ab.y) < 16 && !wischtGerade() && !(s.tipp && s.tipp(a, b))) streu(5, { x: a, y: b, v0: 40, v1: 200, g: 200, art: 'stern', r0: 4, r1: 8, m0: .4, m1: .7 }); ab = null; });
+    cv.addEventListener('pointercancel', e => { if (ab && ab.zieht) auf('hoch', e); ab = null; });
+    for (const n of ['contextmenu', 'gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault()); document.addEventListener('visibilitychange', () => { TON.ruhe(document.hidden); if (document.hidden) T3.stimme.stop(); }); addEventListener('resize', () => { raender(); setTimeout(raender, 80); });
+    addEventListener('keydown', e => { if (e.key === 'Escape') { const h = U.querySelector('.huelle .schliess') || U.querySelector('.kopf .rk, .oben .rk'); if (h) h.click(); } if ((e.ctrlKey || e.metaKey) && A.schirm === 'werk' && e.target.tagName !== 'INPUT') { if (e.key === 'z') schritt(A.zeit, A.vor); if (e.key === 'y') schritt(A.vor, A.zeit); } });
+}
+export const ruhig = () => ['titel', 'liste'].includes(A.schirm) && !U.querySelector('.huelle');
+Object.assign(T3, { A, B, TON, SZ, setze, optionen, titel, auftraege, auftrag, objekte, frei, gestalten, testen, fertig, plan, album, einstellungen, sturm, einsetzen, oeffnung, MISSIONEN, OBJEKTE, WELTEN, LISTE, STURM, bild, neu, ruhig });
+
+(async () => {
+    try { await Promise.race([Promise.all(['800', '900'].map(g => document.fonts.load(g + ' 30px "Nunito Variable"'))), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* system font */ }
+    const cv = document.getElementById('buehne'); B.cv = cv; finger(cv); titel(); groesse(); raender(); start(cv);
+    if (window.FRISCH) { const zeigen = () => A.schirm === 'titel'; FRISCH.start({ version: T3.VERSION, ruhig, zeigen }); addEventListener('t3-schirm', () => { const s = document.getElementById('frisch'); if (s) s.style.display = zeigen() ? '' : 'none'; }); }
+    if (T3.test && T3.frage.get('testname')) { const s = document.createElement('script'); s.type = 'module'; s.src = 'tests/t-' + T3.frage.get('testname').replace(/[^a-z0-9]/g, '') + '.js'; document.body.appendChild(s); }
+})();
