@@ -1,10 +1,10 @@
 /* Tuer3026 - sw.js: offline. The app files are stored at installation; a new version replaces them.
    VERSION, STAND and the list are written by tools\Update-Dateilisten.ps1 - do not edit by hand. */
-var VERSION = '1.1.0';
-var STAND = '0be881ca4f';
+var VERSION = '2.0.0';
+var STAND = 'c0a9df9daa';
 var KERN = 'tuer3026-' + VERSION + '-' + STAND;
 var STIMME = 'tuer3026-stimme';      // the voice files survive app updates: their names carry a checksum
-var STIMMEN = ['stimme/s0-a190b0e8.bin'];
+var STIMMEN = ['stimme/s0-165033a7.bin', 'stimme/s1-76c4742d.bin'];
 var LISTE = [
     /* LISTE-ANFANG */
     './',
@@ -22,15 +22,19 @@ var LISTE = [
     'js/frisch.js',
     'js/gefahren.js',
     'js/haupt.js',
+    'js/karte.js',
     'js/kern.js',
     'js/missionen.js',
     'js/nutzung-app.js',
     'js/nutzung.js',
     'js/objekte.js',
     'js/pannen.js',
+    'js/preis.js',
+    'js/raketen.js',
     'js/saetze.js',
     'js/schichten.js',
     'js/schutz.js',
+    'js/sprueche.js',
     'js/stimme.js',
     'js/symbole.js',
     'js/szenen.js',
@@ -38,6 +42,7 @@ var LISTE = [
     'js/tuer.js',
     'js/welten.js',
     'js/zeichnen.js',
+    'js/zutaten.js',
     'kukifex.json',
     'lib/schrift/nunito-latin-wght-normal.woff2',
     'lib/schrift/nunito-LICENSE.txt',

@@ -21,6 +21,8 @@ function baue() {      // still layers at exactly the size of the screen
 // big moving things (buildings): on slow devices drawn into a picture every fourth frame only
 export function traege(e, fn) { if (B.stufe < 1) { fn(); return; } const c = e.traege || (e.traege = document.createElement('canvas')); if (!c.kasten || B.bilder % 4 === 0 || e.stand !== B.stufe) { e.stand = B.stufe; leinwand(S.x0, S.y0, S.x1 - S.x0, S.y1 - S.y0, B.kam.z * B.dpr, fn, c); } stemple(c); }
 export const neueEbenen = () => { neuBauen = true; };
+// the focus box of the running scene changed: new still layers, the camera glides there
+export const heimNeu = () => { const k = B.kam; heim(true); B.kam = k; neuBauen = true; };
 export function setzeSzene(s) { const alt = B.szene; B.szene = s; B.st = 0; B.tempo = 1; teile = []; ruckeln = 0; B.ziel = null; if (alt && alt !== s) for (const e of alt.ebenen) { if (e.c) { e.c.width = e.c.height = 0; e.c = null; } } if (alt && alt.traege && alt !== s) { alt.traege.width = alt.traege.height = 0; alt.traege = null; } if (alt && alt.ende && alt !== s) alt.ende(); heim(true); neuBauen = true; summe = zahl = 0; seitWechsel = 0; }
 // camera wish: focus box or null = home; tempo = speed
 export const fahre = (q, tempo = 3) => { B.ziel = q; B.fahrt = tempo; };
@@ -54,7 +56,10 @@ export function bild(dt, stumm) {
     for (const e of s.ebenen) { const k = e.k === undefined ? 1 : e.k, K = { x: mix(h.x, B.kam.x, k) + sx * k, y: mix(h.y, B.kam.y, k) + sy * k, z: h.z * Math.pow(B.kam.z / h.z, .35 + .65 * k) }, d = K.z * B.dpr; x.setTransform(d, 0, 0, d, (B.breit / 2 - K.x * K.z) * B.dpr, (B.hoch / 2 - K.y * K.z) * B.dpr); if (e.still) { if (e.c) x.drawImage(e.c, ...e.box); } else { sicht(K); e.lebt(B.st, ds); } }
     { const d = B.kam.z * B.dpr; x.setTransform(d, 0, 0, d, (B.breit / 2 - (B.kam.x + sx) * B.kam.z) * B.dpr, (B.hoch / 2 - (B.kam.y + sy) * B.kam.z) * B.dpr); sicht(B.kam); } maleTeile(ds); if (s.vorn) s.vorn(B.st, ds); x.setTransform(B.dpr, 0, 0, B.dpr, 0, 0); if (blitzt > .02) { x.fillStyle = al(blitzF, Math.min(.75, blitzt)); x.fillRect(0, 0, B.breit, B.hoch); blitzt *= Math.exp(-dt * 5); } if (wischt) maleWisch(Math.min(dt, .05));
 }
+let erstBesuch = 'serviceWorker' in navigator && !!navigator.serviceWorker && !navigator.serviceWorker.controller && window.isSecureContext && !T3.test, pauseSeit = 0;
 function lauf(jetzt) {
+    // first visit: the browser stores the app only while the picture rests now and then (measured 2026-12-26: 60 s without, a few seconds with these pauses)
+    if (erstBesuch && jetzt - pauseSeit > 1600) { if (navigator.serviceWorker.controller || jetzt > 90000) erstBesuch = false; else { pauseSeit = jetzt + 300; setTimeout(() => requestAnimationFrame(lauf), 300); letzte = jetzt + 300; return; } }
     requestAnimationFrame(lauf); if (B.pause || document.hidden) { letzte = jetzt; return; } const roh = jetzt - letzte; if (roh < (window.FRISCH && FRISCH.zustand === 'laedt' ? 160 : 11)) return;      // a new version is being stored: leave the browser time for it (frisch.js)
     letzte = jetzt; const t0 = performance.now(); try { bild(Math.min(.05, roh / 1000)); } catch (e) { T3.fehler(e); } B.ms = mix(B.ms || 8, performance.now() - t0, .05); B.bilder++;
     seitWechsel += roh; if (roh < 150 && seitWechsel > 1500) { summe += roh; zahl++; } if (zahl >= 90) { const m = B.schnitt = summe / zahl; summe = zahl = 0; if (T3.einst.guete === 'auto' && !T3.test && m > 22.5 && B.stufe < 3) { B.stufe++; groesse(); } }
